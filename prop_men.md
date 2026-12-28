@@ -41,10 +41,10 @@ total_male_kids/total_kids
     ## [1] 0.5027745
 
 ``` r
-cor(prop_male*n_kids, n_kids)
+cor(prop_male, n_kids)
 ```
 
-    ## [1] -0.459482
+    ## [1] -0.9309969
 
 ``` r
 mean(prop_male)
@@ -53,17 +53,18 @@ mean(prop_male)
     ## [1] 0.6897983
 
 ``` r
-### average family size in which there is a girl vs. not
-mean(n_kids[n_male == 0])
+### Average family size with a girl vs. without one
+has_girl = n_kids > n_male
+mean(n_kids[has_girl])
 ```
 
-    ## [1] 5
+    ## [1] 2.858458
 
 ``` r
-mean(n_kids[n_male > 0])
+mean(n_kids[!has_girl])
 ```
 
-    ## [1] 1.831666
+    ## [1] 1
 
 # Stopping Rule = When I have 60% male kids or 3 kids
 
@@ -73,8 +74,8 @@ set.seed(31415)
 n_samples = 10^6
 prop_male = rep(NA, n_samples)
 n_kids = rep(0, n_samples)
-max_kids = 5
-pref = .65
+max_kids = 3
+pref = .60
 
 for (i in 1:n_samples){
 
@@ -94,17 +95,27 @@ for (i in 1:n_samples){
 
 total_male_kids = sum(prop_male*n_kids)
 total_kids = sum(n_kids)
-mean = total_male_kids/total_kids
-print(mean)
+total_male_kids/total_kids
 ```
 
-    ## [1] 0.500214
+    ## [1] 0.5002648
+
+``` r
+mean(n_kids)
+```
+
+    ## [1] 2.00164
 
 ``` r
 cor(prop_male, n_kids)
 ```
 
-    ## [1] -0.9479468
+    ## [1] -0.8940004
+
+``` r
+# Only a first-born boy reaches 60% before the third birth.
+stopifnot(all(n_kids %in% c(1, 3)), abs(mean(n_kids) - 2) < .005)
+```
 
 # Stopping Rule = When I have 10–70% male kids or 15 kids
 
@@ -135,8 +146,7 @@ for (i in 1:n_samples){
 
 total_male_kids = sum(prop_male*n_kids)
 total_kids = sum(n_kids)
-mean = total_male_kids/total_kids
-print(mean)
+total_male_kids/total_kids
 ```
 
     ## [1] 0.4999013
@@ -162,53 +172,38 @@ lm(prop_male ~ pref)
 # How does cor(pref, prop_male) vary by max_kids?
 
 ``` r
-# Write a Function
+sim_male_kids <- function(max_kids, pref) {
+    n_samples = length(pref)
+    if (length(max_kids) == 1) max_kids = rep(max_kids, n_samples)
+    stopifnot(length(max_kids) == n_samples)
+    n_kids = n_male = numeric(n_samples)
 
-sim_male_kids <- function(n_samples, 
-                          max_kids,
-                          pref) {
-
-   prop_male = rep(NA, n_samples)
-   n_kids = rep(0, n_samples)
-
-   for (i in 1:n_samples){
-
-    p = c()
-
-    kids = 1
-        while (kids <= max_kids){
-            p <- c(p, rbinom(1, 1, .5))
-            n_kids[i] = kids
-            prop_male[i] = mean(p)
-            if (prop_male[i] >= pref[i]){
-                break
-            }   
-        kids = kids + 1
+    for (i in seq_len(n_samples)) {
+        for (k in seq_len(max_kids[i])) {
+            n_male[i] = n_male[i] + rbinom(1, 1, .5)
+            n_kids[i] = k
+            if (n_male[i]/k >= pref[i]) break
         }
     }
-    
-    total_male_kids = sum(prop_male*n_kids)
-    total_kids = sum(n_kids)
-    mean = total_male_kids/total_kids
-
-    cor_n_kids_male <- cor(n_kids, prop_male)
-    cor_pref <- cor(prop_male, pref)
-    lm_pref  <- summary(lm(prop_male ~ pref))
-
-    return(c(max_kids, mean, cor_n_kids_male, cor_pref, lm_pref$coef[2,1]))
+    data.frame(n_kids, n_male, prop_male = n_male/n_kids)
 }
 
+summarize_families <- function(families, pref) {
+    with(families, data.frame(
+        mean_male = sum(n_male)/sum(n_kids),
+        cor_n_kids_prop_male = cor(n_kids, prop_male),
+        cor_pref = cor(prop_male, pref),
+        lm_pref_coef = unname(coef(lm(prop_male ~ pref))[2])
+    ))
+}
 
 set.seed(31415)
+n_samples = 10^6
 pref = runif(n_samples, .1, .7)
-
-res <- data.frame(max_kids = NA, mean_male = NA, cor_n_kids_prop_male = NA, cor_pref = NA, lm_pref_coef = NA)
-k = 1
-for(max_kids in 3:10) {
-    res[k, ] <- sim_male_kids(n_samples = 10^6, max_kids = max_kids, pref = pref)
-    k = k + 1
-}
-
+res = do.call(rbind, lapply(3:10, function(max_kids) {
+    families = sim_male_kids(max_kids, pref)
+    data.frame(max_kids, summarize_families(families, pref))
+}))
 res
 ```
 
@@ -225,201 +220,121 @@ res
 # What Happens If We Vary Preference for Large Family With Preference for Male Kids?
 
 ``` r
-# Write a Function
-
 set.seed(31415)
 
 n_samples = 10^6
-prop_male = rep(NA, n_samples)
-n_kids = rep(0, n_samples)
 pref = runif(n_samples, .1, .7)
-max_kids = as.integer(pref*20 + runif(n_samples, .4, 1)*4)
-
-for (i in 1:n_samples){
-
-    p = c()
-
-    kids = 1
-    while (kids <= max_kids[i]){
-        p <- c(p, rbinom(1, 1, .5))
-        n_kids[i] = kids
-        prop_male[i] = mean(p)
-        if (prop_male[i] >= pref[i]){
-            break
-        }
-        kids = kids + 1
-    }
-}
-
-total_male_kids = sum(prop_male*n_kids)
-total_kids = sum(n_kids)
-mean = total_male_kids/total_kids
-print(mean)
+family_caps = as.integer(pref*20 + runif(n_samples, .4, 1)*4)
+families = sim_male_kids(family_caps, pref)
+summarize_families(families, pref)
 ```
 
-    ## [1] 0.500096
+    ##   mean_male cor_n_kids_prop_male   cor_pref lm_pref_coef
+    ## 1  0.500096           -0.6270244 0.08407288    0.1425314
 
 ``` r
-cor(prop_male, pref)
-```
-
-    ## [1] 0.08407288
-
-``` r
-lm(prop_male ~ pref)
-```
-
-    ## 
-    ## Call:
-    ## lm(formula = prop_male ~ pref)
-    ## 
-    ## Coefficients:
-    ## (Intercept)         pref  
-    ##      0.6654       0.1425
-
-``` r
-cor(max_kids, prop_male)
+cor(family_caps, families$prop_male)
 ```
 
     ## [1] 0.08346871
 
-## Let’s try to explain how you can get diff. sex ratio with essentialy the same prop_male.
-
-sex ratio issues will come from sex selective abortion.
-
-Let’s induce a correlation b/w preferred max size of family and sex
-selective abortion.
-
-I am going to simulate out when sex selective abortion is practiced
-after 3 or 4 0s
+What if we keep the same distribution of maximum family sizes but
+shuffle them across families?
 
 ``` r
-n_samples = 10^6
-prop_male = rep(0, n_samples)
-n_kids = rep(0, n_samples)
-max_kids = sample.int(5, n_samples, replace = TRUE) # random pref. for family size
-# stopping rule is if i have 1 male kid
-n_male = rep(0, n_samples)
-n_sex_selective_families <- rep(0, n_samples)
+shuffled_caps = sample(family_caps)
+shuffled = sim_male_kids(shuffled_caps, pref)
+summarize_families(shuffled, pref)
+```
 
-for (i in 1:n_samples){
+    ##   mean_male cor_n_kids_prop_male cor_pref lm_pref_coef
+    ## 1 0.4996976           -0.6536829 0.055098   0.09532388
 
-    children = c()
+## How can we get a different sex ratio with essentially the same mean within-family proportion?
 
-    kids = 1
-    while (kids <= max_kids[i]){
-      if ((kids == 3) && (prop_male[i] == 0)){
-        child = 1
-        n_sex_selective_families[i] = 1
-      }
-      else{
-        child = rbinom(1, 1, .5)
-      }
-      children <- c(child, children)
-      n_kids[i] = kids
-      kids = kids + 1
-      if (child == 1) {
-        break
-      }
-        
-    }
-    prop_male[i] = mean(children)
-    n_male[i] = sum(children)
+I am going to simulate what happens if a family practices sex selection
+after 3 or 4 girls. The family stops at the first boy or its maximum
+family size, whichever comes first. If the family reaches the next birth
+after that many girls, I assume that birth is a boy.
+
+``` r
+simulate_selection <- function(max_kids, first_boy, after_girls) {
+    # Reaching the next birth requires both room for another child and no prior boy.
+    selected = max_kids > after_girls & first_boy > after_girls
+    n_kids = pmin(max_kids, first_boy, after_girls + 1L)
+    n_male = as.integer(first_boy <= max_kids | selected)
+    data.frame(n_kids, n_male, n_female = n_kids - n_male, selected)
 }
 
-total_male_kids = sum(prop_male*n_kids)
-total_kids = sum(n_kids)
-total_male_kids/(total_kids - total_male_kids)
+selection_summary <- function(families) {
+    with(families, data.frame(
+        sex_ratio = sum(n_male)/sum(n_female),
+        cor_n_kids_n_male = cor(n_male, n_kids),
+        cor_n_kids_prop_male = cor(n_male/n_kids, n_kids),
+        mean_family_proportion = mean(n_male/n_kids),
+        fraction_reaching_selection = mean(selected)
+    ))
+}
 ```
 
-    ## [1] 1.216402
-
 ``` r
-cor(prop_male*n_kids, n_kids)
-```
-
-    ## [1] 0.1216364
-
-``` r
-mean(prop_male)
-```
-
-    ## [1] 0.6505358
-
-``` r
-mean(n_sex_selective_families)
-```
-
-    ## [1] 0.149473
-
-``` r
+set.seed(31415)
 n_samples = 10^6
-prop_male = rep(0, n_samples)
-n_kids = rep(0, n_samples)
-max_kids = sample.int(5, n_samples, replace = TRUE) # random pref. for family size
-# stopping rule is if i have 1 male kid
-n_male = rep(0, n_samples)
-n_sex_selective_families <- rep(0, n_samples)
+max_kids = sample.int(5, n_samples, replace = TRUE)
+# With fair, independent births, rgeom counts girls before the first boy.
+first_boy = 1L + rgeom(n_samples, .5)
+no_selection = simulate_selection(max_kids, first_boy, Inf)
+after_three = simulate_selection(max_kids, first_boy, 3)
+after_four = simulate_selection(max_kids, first_boy, 4)
+rbind(no_selection = selection_summary(no_selection),
+      after_three = selection_summary(after_three),
+      after_four = selection_summary(after_four))
+```
 
-for (i in 1:n_samples){
+    ##              sex_ratio cor_n_kids_n_male cor_n_kids_prop_male
+    ## no_selection 0.9998141       -0.12471048           -0.5942787
+    ## after_three  1.0646389        0.01468679           -0.5773262
+    ## after_four   1.0154065       -0.06619881           -0.5850046
+    ##              mean_family_proportion fraction_reaching_selection
+    ## no_selection              0.6328606                    0.000000
+    ## after_three               0.6379011                    0.050299
+    ## after_four                0.6341092                    0.012437
 
-    children = c()
+Let’s also do a bootstrap s.e. of the sex ratio for the first 500
+families in the four-girl scenario. Each draw keeps a family’s boys and
+girls together.
 
-    kids = 1
-    while (kids <= max_kids[i]){
-      if ((kids == 4) && (prop_male[i] == 0)){
-        child = 1
-        n_sex_selective_families[i] = 1
-      }
-      else{
-        child = rbinom(1, 1, .5)
-      }
-      children <- c(child, children)
-      n_kids[i] = kids
-      kids = kids + 1
-      if (child == 1) {
-        break
-      }
-        
-    }
-    prop_male[i] = mean(children)
-    n_male[i] = sum(children)
+``` r
+ratio_se <- function(families, draws = 20000) {
+    n = nrow(families)
+    sd(replicate(draws, {
+        i = sample.int(n, n, replace = TRUE)
+        girls = sum(families$n_female[i])
+        if (girls == 0) stop("Sex ratio undefined in a draw with no girls.")
+        sum(families$n_male[i])/girls
+    }))
 }
 
-total_male_kids = sum(prop_male*n_kids)
-total_kids = sum(n_kids)
-total_male_kids/(total_kids - total_male_kids)
+set.seed(31415)
+sample_500 = head(after_four, 500)
+with(sample_500, sum(n_male)/sum(n_female))
 ```
 
-    ## [1] 1.061399
+    ## [1] 0.8893905
 
 ``` r
-cor(prop_male*n_kids, n_kids)
+ratio_se(sample_500)
 ```
 
-    ## [1] 0.01605229
+    ## [1] 0.05777126
+
+How much does the ratio vary across all 2,000 nonoverlapping samples of
+500 families in the same simulation?
 
 ``` r
-mean(prop_male)
+boys = colSums(matrix(after_four$n_male, nrow = 500))
+girls = colSums(matrix(after_four$n_female, nrow = 500))
+sd(boys/girls)
 ```
 
-    ## [1] 0.6367744
-
-``` r
-mean(n_sex_selective_families)
-```
-
-    ## [1] 0.050235
-
-Let’s also do boot s.e. of the sex ratio to show how much it can vary if
-the underlying data points are say 500
-
-``` r
-n_female = n_kids - n_male
-
-# Calculate the bootstrapped standard error of the sex ratio
-sd(replicate(1000, 
-        sum(sample(n_male[1:500], length(n_male[1:500]), replace = TRUE)) / sum(sample(n_female[1:500], length(n_female[1:500]), replace = TRUE))))
-```
-
-    ## [1] 0.05845279
+    ## [1] 0.07055949
