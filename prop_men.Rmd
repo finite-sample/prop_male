@@ -197,6 +197,7 @@ selection_summary <- function(families) {
     with(families, data.frame(
         sex_ratio = sum(n_male)/sum(n_female),
         cor_n_kids_n_male = cor(n_male, n_kids),
+        cor_n_kids_prop_male = cor(n_male/n_kids, n_kids),
         mean_family_proportion = mean(n_male/n_kids),
         fraction_reaching_selection = mean(selected)
     ))
@@ -209,9 +210,11 @@ n_samples = 10^6
 max_kids = sample.int(5, n_samples, replace = TRUE)
 # With fair, independent births, rgeom counts girls before the first boy.
 first_boy = 1L + rgeom(n_samples, .5)
+no_selection = simulate_selection(max_kids, first_boy, Inf)
 after_three = simulate_selection(max_kids, first_boy, 3)
 after_four = simulate_selection(max_kids, first_boy, 4)
-rbind(after_three = selection_summary(after_three),
+rbind(no_selection = selection_summary(no_selection),
+      after_three = selection_summary(after_three),
       after_four = selection_summary(after_four))
 ```
 
@@ -223,7 +226,9 @@ ratio_se <- function(families, draws = 20000) {
     n = nrow(families)
     sd(replicate(draws, {
         i = sample.int(n, n, replace = TRUE)
-        sum(families$n_male[i])/sum(families$n_female[i])
+        girls = sum(families$n_female[i])
+        if (girls == 0) stop("Sex ratio undefined in a draw with no girls.")
+        sum(families$n_male[i])/girls
     }))
 }
 

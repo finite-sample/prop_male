@@ -270,6 +270,7 @@ selection_summary <- function(families) {
     with(families, data.frame(
         sex_ratio = sum(n_male)/sum(n_female),
         cor_n_kids_n_male = cor(n_male, n_kids),
+        cor_n_kids_prop_male = cor(n_male/n_kids, n_kids),
         mean_family_proportion = mean(n_male/n_kids),
         fraction_reaching_selection = mean(selected)
     ))
@@ -282,18 +283,22 @@ n_samples = 10^6
 max_kids = sample.int(5, n_samples, replace = TRUE)
 # With fair, independent births, rgeom counts girls before the first boy.
 first_boy = 1L + rgeom(n_samples, .5)
+no_selection = simulate_selection(max_kids, first_boy, Inf)
 after_three = simulate_selection(max_kids, first_boy, 3)
 after_four = simulate_selection(max_kids, first_boy, 4)
-rbind(after_three = selection_summary(after_three),
+rbind(no_selection = selection_summary(no_selection),
+      after_three = selection_summary(after_three),
       after_four = selection_summary(after_four))
 ```
 
-    ##             sex_ratio cor_n_kids_n_male mean_family_proportion
-    ## after_three  1.064639        0.01468679              0.6379011
-    ## after_four   1.015406       -0.06619881              0.6341092
-    ##             fraction_reaching_selection
-    ## after_three                    0.050299
-    ## after_four                     0.012437
+    ##              sex_ratio cor_n_kids_n_male cor_n_kids_prop_male
+    ## no_selection 0.9998141       -0.12471048           -0.5942787
+    ## after_three  1.0646389        0.01468679           -0.5773262
+    ## after_four   1.0154065       -0.06619881           -0.5850046
+    ##              mean_family_proportion fraction_reaching_selection
+    ## no_selection              0.6328606                    0.000000
+    ## after_three               0.6379011                    0.050299
+    ## after_four                0.6341092                    0.012437
 
 Let’s also do a bootstrap s.e. of the sex ratio for the first 500
 families in the four-girl scenario. Each draw keeps a family’s boys and
@@ -304,7 +309,9 @@ ratio_se <- function(families, draws = 20000) {
     n = nrow(families)
     sd(replicate(draws, {
         i = sample.int(n, n, replace = TRUE)
-        sum(families$n_male[i])/sum(families$n_female[i])
+        girls = sum(families$n_female[i])
+        if (girls == 0) stop("Sex ratio undefined in a draw with no girls.")
+        sum(families$n_male[i])/girls
     }))
 }
 
